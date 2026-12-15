@@ -28,8 +28,10 @@ var logger = slog.Default().With("component", "homebase-ring")
 // hints homebase that its devices changed.
 const (
 	homebasePluginInterface = "homebase-devices/v1"
-	homebaseDevicesCache    = "homebase"
-	homebaseDevicesChannel  = "devices"
+	// homebaseDevicesCache is the cache homebase made as itself: core keeps
+	// it as homebase's and names it under homebase's name.
+	homebaseDevicesCache   = "homebase:homebase"
+	homebaseDevicesChannel = "devices"
 	// ringPollInterval is how often the Ring account's devices are read:
 	// Ring's cloud pushes nothing to the plugin.
 	ringPollInterval = time.Minute
@@ -193,6 +195,7 @@ func (a *App) RegisterRoutes(mux *http.ServeMux) {
 	h := &handler{app: a}
 
 	mux.HandleFunc("GET /health.json", HandleHealth)
+	mux.Handle("GET /roles.json", roleSpec)
 
 	// Read endpoints
 	mux.Handle("GET /api/devices", coreOrUser(client.ScopeRead, h.handleListDevices))
