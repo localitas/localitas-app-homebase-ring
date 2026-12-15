@@ -168,23 +168,34 @@ func (a *RingAuth) refreshAccessToken(ctx context.Context) (string, error) {
 	}
 
 	newWrappedToken := encodeAuthConfig(a.config)
-	go a.updateVaultToken(newWrappedToken)
+	go func() {
+		if err := a.updateVaultToken(newWrappedToken); err != nil {
+			logger.Error("Ring's new refresh token is not in the vault: after a restart the plugin signs in with the old one, which Ring refuses", "error", err)
+		}
+	}()
 
 	logger.Info("ring auth refreshed", "expires_in_seconds", tokenResp.ExpiresIn)
 	return a.accessToken, nil
 }
 
-func (a *RingAuth) updateVaultToken(newToken string) {
+// updateVaultToken writes Ring's new refresh token back to the credential,
+// keeping its other secrets: Ring hands out a new one at each sign-in and
+// the old one stops working. The credential's owner shares it with
+// Localitas at write, and a role opens it to the plugin at write.
+func (a *RingAuth) updateVaultToken(newToken string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	secrets, err := a.vaultClient.VaultGetSecrets(ctx, a.vaultPublicID)
 	if err != nil {
-		logger.Error("failed to read vault for token update", "error", err)
-		return
+		return fmt.Errorf("read the credential to write the new refresh token into: %w", err)
 	}
 	secrets[a.vaultSecretKey] = newToken
+	if err := a.vaultClient.VaultUpdateSecrets(ctx, a.vaultPublicID, secrets); err != nil {
+		return fmt.Errorf("write the new refresh token: %w", err)
+	}
 	logger.Info("updated refresh token in vault")
+	return nil
 }
 
 func parseAuthConfig(raw string) *authConfig {
